@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import type { FormEvent } from 'react';
 import { Arrow } from '../blockMain/Arrow';
-import { Estimate } from '../blockMain/Estimate';
+import { Estimate } from './Estimate';
 import { talkLinks } from '../header/Nav';
 import { services } from '../blockMain/Services';
 
