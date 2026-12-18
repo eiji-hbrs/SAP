@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
-import { QuoteManager } from './components/admin/QuoteManager';
+import { AdminAccess } from './components/admin/AdminAccess';
 import { Header } from './components/header/Header';
 import { Hero } from './components/blockMain/Hero';
 import { Approach } from './components/blockMain/Approach';
@@ -27,9 +27,7 @@ function HomePage() {
   return <main><Hero /><Approach /><Work /><Services /><LetsTalk /></main>;
 }
 
-function AdminPage() {
-  return <main className="min-h-[60vh]"><QuoteManager /></main>;
-}
+
 
 function Site() {
   const [darkMode, setDarkMode] = useState(() => {
@@ -46,6 +44,7 @@ function Site() {
   const location = useLocation();
   const pageHash = location.search === '?estimate' ? '#estimate' : location.pathname === '/formulaire' ? '#contact' : location.hash;
   const contactPage = location.pathname === '/formulaire';
+  const adminPage = location.pathname === '/admin' || location.pathname === '/connexion';
   useEffect(() => {
     if (contactPage) requestAnimationFrame(() => document.getElementById('contact-heading')?.focus({ preventScroll: true }));
   }, [contactPage]);
@@ -53,13 +52,14 @@ function Site() {
   return (
     <div data-theme={darkMode ? 'dark' : 'light'} className="site-shell">
       <ScrollToHash />
-      <Header key={location.pathname + pageHash} darkMode={darkMode} onToggleTheme={() => setDarkMode(value => !value)} pageHash={pageHash} />
+      {!adminPage && <Header key={location.pathname + pageHash} darkMode={darkMode} onToggleTheme={() => setDarkMode(value => !value)} pageHash={pageHash} />}
       <Routes>
         <Route path="/" element={<HomePage />} />
         <Route path="/formulaire" element={<Contact key={pageHash} estimate={pageHash === '#estimate'} />} />
-        <Route path="/admin" element={<AdminPage />} />
+        <Route path="/connexion" element={<AdminAccess />} />
+        <Route path="/admin" element={<AdminAccess />} />
       </Routes>
-      <Footer />
+      {!adminPage && <Footer />}
     </div>
   );
 }
