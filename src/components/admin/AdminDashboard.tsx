@@ -346,12 +346,42 @@ export function AdminDashboard() {
           title="Devis"
           description="Préparation, validation, envoi temporaire et nouvelle tentative."
         >
-          <DataList
-            rows={data.quotes}
-            fields={["reference", "recipient_email", "send_status", "delivery_date"]}
-          />
           <div className="mt-10 border-t border-primary/20 pt-6">
-            <QuoteManager token={token} />
+            <QuoteManager
+              token={token}
+              refresh={refresh}
+              events={data.events.flatMap((event) =>
+                typeof event.id === "string" && typeof event.status === "string"
+                  ? [
+                      {
+                        id: event.id,
+                        reference: String(event.reference ?? ""),
+                        event_title: String(event.event_title ?? ""),
+                        client_email: String(event.client_email ?? ""),
+                        status: event.status,
+                      },
+                    ]
+                  : [],
+              )}
+              quotes={data.quotes.flatMap((quote) =>
+                typeof quote.id === "string" &&
+                typeof quote.event_id === "string" &&
+                typeof quote.recipient_email === "string" &&
+                typeof quote.send_status === "string"
+                  ? [
+                      {
+                        id: quote.id,
+                        event_id: quote.event_id,
+                        reference: String(quote.reference ?? ""),
+                        recipient_email: quote.recipient_email,
+                        send_status: quote.send_status,
+                        delivery_date:
+                          typeof quote.delivery_date === "string" ? quote.delivery_date : null,
+                      },
+                    ]
+                  : [],
+              )}
+            />
           </div>
         </Module>
       )}

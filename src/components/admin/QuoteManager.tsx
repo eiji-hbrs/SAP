@@ -1,4 +1,5 @@
-import { FormEvent, useMemo, useState } from "react";
+import { FormEvent, useMemo, useRef, useState } from "react";
+import { getQuoteReadyEvents, getRetryPrefill } from "./quote-manager-model.js";
 
 type QuotePreview = {
   subtotalCents: number;
@@ -15,10 +16,37 @@ type DeliveryResult = {
   deliveryDate: string;
 };
 
+type QuoteEvent = {
+  id: string;
+  reference?: string;
+  event_title?: string;
+  client_email?: string;
+  status: string;
+};
+
+type QuoteDelivery = {
+  id: string;
+  event_id: string;
+  reference?: string;
+  recipient_email: string;
+  send_status: string;
+  delivery_date?: string | null;
+};
+
 const apiUrl = import.meta.env.VITE_API_URL || "http://localhost:3000";
 const money = new Intl.NumberFormat("fr-BE", { style: "currency", currency: "EUR" });
 
-export function QuoteManager({ token }: { token: string }) {
+export function QuoteManager({
+  token,
+  events,
+  quotes,
+  refresh,
+}: {
+  token: string;
+  events: QuoteEvent[];
+  quotes: QuoteDelivery[];
+  refresh: () => Promise<void>;
+}) {
   const [eventId, setEventId] = useState("");
   const [recipientEmail, setRecipientEmail] = useState("");
   const [subject, setSubject] = useState("Votre devis SAP Studio");
@@ -32,10 +60,13 @@ export function QuoteManager({ token }: { token: string }) {
   const [notes, setNotes] = useState("Offre valable 30 jours.");
   const [approved, setApproved] = useState(false);
   const [retryQuoteId, setRetryQuoteId] = useState("");
+  const [retryReference, setRetryReference] = useState("");
   const [preview, setPreview] = useState<QuotePreview | null>(null);
   const [delivery, setDelivery] = useState<DeliveryResult | null>(null);
   const [error, setError] = useState("");
   const [pending, setPending] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const quoteReadyEvents = useMemo(() => getQuoteReadyEvents(events), [events]);
 
   const draft = useMemo(
     () => ({
@@ -98,6 +129,20 @@ export function QuoteManager({ token }: { token: string }) {
     }
   }
 
+  function prepareRetry(quote: QuoteDelivery) {
+    const prefill = getRetryPrefill(quote, events);
+    if (!prefill) return;
+    setEventId(prefill.eventId);
+    setRecipientEmail(prefill.recipientEmail);
+    setRetryQuoteId(prefill.quoteId);
+    setRetryReference(quote.reference || quote.id);
+    setPreview(null);
+    setDelivery(null);
+    setApproved(false);
+    setError("");
+    formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
+
   async function send() {
     if (!approved) {
       setError("Vous devez valider explicitement le devis avant son envoi.");
@@ -116,6 +161,7 @@ export function QuoteManager({ token }: { token: string }) {
       setError(reason instanceof Error ? reason.message : "L'envoi a échoué.");
     } finally {
       setPending(false);
+      await refresh().catch(() => undefined);
     }
   }
 
@@ -137,6 +183,7 @@ export function QuoteManager({ token }: { token: string }) {
       setError(reason instanceof Error ? reason.message : "La nouvelle tentative a échoué.");
     } finally {
       setPending(false);
+      await refresh().catch(() => undefined);
     }
   }
 
@@ -156,15 +203,94 @@ export function QuoteManager({ token }: { token: string }) {
           archivé.
         </p>
 
-        <form className="mt-10 grid gap-6 md:grid-cols-2" onSubmit={prepare}>
+        {quotes.length > 0 && (
+          <section
+            className="mt-8 border-t border-primary/20 pt-6"
+            aria-labelledby="quote-history-title"
+          >
+            <h2 id="quote-history-title" className="text-2xl">
+              Historique des devis
+            </h2>
+            <p className="mt-2 text-sm text-muted">
+              Pour relancer un devis, sélectionnez sa ligne. Le dossier et le destinataire seront
+              préremplis ; le contenu du devis n’est pas archivé et doit être recréé.
+            </p>
+            <div className="mt-4 overflow-x-auto border border-primary/20">
+              <table className="min-w-full text-left text-sm">
+                <thead className="border-b border-primary/20">
+                  <tr>
+                    {["Référence", "Destinataire", "Statut", "Date", "Action"].map((heading) => (
+                      <th className="px-4 py-3 font-medium" key={heading}>
+                        {heading}
+                      </th>
+                    ))}
+                  </tr>
+                </thead>
+                <tbody>
+                  {quotes.map((quote) => {
+                    const retryAvailable = Boolean(getRetryPrefill(quote, events));
+                    return (
+                      <tr className="border-b border-primary/10 last:border-0" key={quote.id}>
+                        <td className="px-4 py-3">{quote.reference || "—"}</td>
+                        <td className="px-4 py-3">{quote.recipient_email}</td>
+                        <td className="px-4 py-3">{quote.send_status}</td>
+                        <td className="px-4 py-3">
+                          {quote.delivery_date
+                            ? new Date(quote.delivery_date).toLocaleString("fr-BE")
+                            : "—"}
+                        </td>
+                        <td className="px-4 py-3">
+                          {quote.send_status === "echec" ? (
+                            <button
+                              className="site-link border border-primary px-3 py-2 disabled:opacity-50"
+                              type="button"
+                              disabled={!retryAvailable || pending}
+                              onClick={() => prepareRetry(quote)}
+                            >
+                              Préparer la relance
+                            </button>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          </section>
+        )}
+
+        <form ref={formRef} className="mt-10 grid gap-6 md:grid-cols-2" onSubmit={prepare}>
           <label>
-            Identifiant UUID du dossier
-            <input
+            Dossier à deviser
+            <select
               className="contact-field"
               value={eventId}
-              onChange={(event) => setEventId(event.target.value)}
+              onChange={(change) => {
+                const selected = quoteReadyEvents.find((event) => event.id === change.target.value);
+                setEventId(change.target.value);
+                setRecipientEmail(selected?.client_email || "");
+                setRetryQuoteId("");
+                setRetryReference("");
+                setPreview(null);
+                setApproved(false);
+              }}
               required
-            />
+            >
+              <option value="">Choisir un dossier en préparation</option>
+              {quoteReadyEvents.map((event) => (
+                <option key={event.id} value={event.id}>
+                  {event.reference || event.id} · {event.event_title || "Dossier sans titre"}
+                </option>
+              ))}
+            </select>
+            {quoteReadyEvents.length === 0 && (
+              <span className="mt-2 block text-sm text-muted">
+                Aucun dossier en préparation accessible.
+              </span>
+            )}
           </label>
           <label>
             E-mail du destinataire
@@ -261,6 +387,7 @@ export function QuoteManager({ token }: { token: string }) {
           <div className="mt-10 border-l-4 border-primary pl-6" aria-label="Aperçu du devis">
             <h2 className="text-2xl">Validation avant envoi</h2>
             <p className="mt-3">Dossier : {preview.event?.reference || eventId}</p>
+            {retryQuoteId && <p>Relance de la référence : {retryReference}</p>}
             <p>Sous-total : {money.format(preview.subtotalCents / 100)}</p>
             <p>TVA : {money.format(preview.taxCents / 100)}</p>
             <p className="font-semibold">Total : {money.format(preview.totalCents / 100)}</p>
@@ -278,35 +405,12 @@ export function QuoteManager({ token }: { token: string }) {
               className="site-link mt-5 border border-primary px-6 py-3 disabled:opacity-50"
               type="button"
               disabled={pending || !approved}
-              onClick={send}
+              onClick={retryQuoteId ? retry : send}
             >
-              Valider et envoyer
+              {retryQuoteId ? "Valider et relancer" : "Valider et envoyer"}
             </button>
           </div>
         )}
-
-        <div className="mt-10 border-t border-primary/20 pt-8">
-          <h2 className="text-2xl">Régénérer et réessayer</h2>
-          <p className="mt-2 text-muted">
-            Le contenu actuel du formulaire sert à régénérer un nouveau fichier temporaire.
-          </p>
-          <label className="mt-5 block">
-            Identifiant de l’envoi en échec
-            <input
-              className="contact-field"
-              value={retryQuoteId}
-              onChange={(event) => setRetryQuoteId(event.target.value)}
-            />
-          </label>
-          <button
-            className="site-link mt-5 border border-primary px-6 py-3 disabled:opacity-50"
-            type="button"
-            disabled={pending || !approved}
-            onClick={retry}
-          >
-            Régénérer et réessayer
-          </button>
-        </div>
 
         <div className="mt-8" aria-live="polite">
           {error && (
