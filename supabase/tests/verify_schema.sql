@@ -71,7 +71,7 @@ WHERE table_schema = 'public'
 ORDER BY ordinal_position;
 
 -- Colonnes attendues uniquement : id, event_id, reference, delivery_date,
--- recipient_email, send_status.
+-- recipient_email, send_status, retry_claimed_at, retry_claim_token.
 
 -- 6. Aucun bucket de devis ; bucket des documents privé.
 SELECT id, name, public, file_size_limit
@@ -131,3 +131,128 @@ SELECT
        )) AS expected_tables_with_rls;
 
 -- Résultat attendu : 20 et 20.
+
+-- 11. Durcissement Admin : le navigateur authentifié ne doit pas écrire
+-- directement dans les tables métier privilégiées.
+SELECT
+    has_table_privilege('authenticated', 'public.events', 'UPDATE') AS events_direct_update_forbidden,
+    has_table_privilege('authenticated', 'public.quote_deliveries', 'INSERT') AS quote_direct_insert_forbidden,
+    has_table_privilege('authenticated', 'public.reviews', 'UPDATE') AS review_direct_update_forbidden,
+    has_table_privilege('authenticated', 'public.gantt_tasks', 'INSERT') AS gantt_direct_insert_forbidden;
+-- Résultat attendu : false, false, false, false.
+
+SELECT policyname, cmd
+FROM pg_policies
+WHERE schemaname = 'public'
+  AND tablename = 'event_services'
+ORDER BY policyname;
+-- Résultat attendu : politiques SELECT, INSERT, UPDATE et DELETE séparées.
+
+SELECT tgname
+FROM pg_trigger
+WHERE tgrelid = 'public.email_attachments'::regclass
+  AND tgname = 'email_attachments_event_consistency'
+  AND NOT tgisinternal;
+-- Résultat attendu : une ligne.
+
+SELECT
+    has_column_privilege('anon', 'public.site_settings', 'key', 'SELECT') AS public_key_visible,
+    has_column_privilege('anon', 'public.site_settings', 'updated_by', 'SELECT') AS actor_hidden;
+-- Résultat attendu : true, false.
+
+-- 12. Workflow métier et Gantt : seuls les appels serveur peuvent exécuter
+-- les opérations atomiques ajoutées par la quatrième migration.
+SELECT
+    to_regprocedure('public.change_event_status(uuid,public.event_status,uuid)') IS NOT NULL
+        AS status_workflow_exists,
+    to_regprocedure('public.claim_quote_retry(uuid,timestamptz,uuid)') IS NOT NULL
+        AS quote_retry_claim_exists,
+    to_regprocedure('public.mark_quote_failed(uuid,timestamptz,uuid)') IS NOT NULL
+        AS quote_failure_workflow_exists,
+    to_regprocedure('public.mark_quote_sent(uuid,timestamptz,uuid,uuid)') IS NOT NULL
+        AS quote_workflow_exists,
+    to_regprocedure('public.mark_quote_sent(uuid,timestamptz,uuid)') IS NULL
+        AS legacy_quote_workflow_removed,
+    to_regprocedure('public.reorder_gantt_tasks(uuid,uuid[])') IS NOT NULL
+        AS gantt_reorder_exists;
+-- Résultat attendu : true, true, true, true, true, true.
+
+SELECT tgname
+FROM pg_trigger
+WHERE tgrelid = 'public.events'::regclass
+  AND tgname = 'events_guard_status_transition'
+  AND NOT tgisinternal;
+-- Résultat attendu : une ligne.
+
+SELECT tgname
+FROM pg_trigger
+WHERE tgrelid = 'public.quote_deliveries'::regclass
+  AND tgname = 'quote_delivery_sync_event'
+  AND NOT tgisinternal;
+-- Résultat attendu : zéro ligne (ancien trigger supprimé).
+
+SELECT tgname
+FROM pg_trigger
+WHERE tgrelid = 'public.gantt_tasks'::regclass
+  AND tgname = 'gantt_tasks_append_sort_order'
+  AND NOT tgisinternal;
+-- Résultat attendu : une ligne.
+
+SELECT conname, condeferrable, condeferred
+FROM pg_constraint
+WHERE conrelid = 'public.gantt_tasks'::regclass
+  AND conname = 'gantt_tasks_event_sort_order_unique';
+-- Résultat attendu : une ligne avec true, true.
+
+SELECT
+    has_function_privilege(
+        'service_role',
+        'public.change_event_status(uuid,public.event_status,uuid)',
+        'EXECUTE'
+    ) AS service_role_can_change_status,
+    has_function_privilege(
+        'authenticated',
+        'public.change_event_status(uuid,public.event_status,uuid)',
+        'EXECUTE'
+    ) AS browser_cannot_change_status,
+    has_function_privilege(
+        'service_role',
+        'public.claim_quote_retry(uuid,timestamptz,uuid)',
+        'EXECUTE'
+    ) AS service_role_can_claim_quote_retry,
+    has_function_privilege(
+        'authenticated',
+        'public.claim_quote_retry(uuid,timestamptz,uuid)',
+        'EXECUTE'
+    ) AS browser_cannot_claim_quote_retry,
+    has_function_privilege(
+        'service_role',
+        'public.mark_quote_failed(uuid,timestamptz,uuid)',
+        'EXECUTE'
+    ) AS service_role_can_mark_quote_failed,
+    has_function_privilege(
+        'authenticated',
+        'public.mark_quote_failed(uuid,timestamptz,uuid)',
+        'EXECUTE'
+    ) AS browser_cannot_mark_quote_failed,
+    has_function_privilege(
+        'service_role',
+        'public.mark_quote_sent(uuid,timestamptz,uuid,uuid)',
+        'EXECUTE'
+    ) AS service_role_can_mark_quote_sent,
+    has_function_privilege(
+        'authenticated',
+        'public.mark_quote_sent(uuid,timestamptz,uuid,uuid)',
+        'EXECUTE'
+    ) AS browser_cannot_mark_quote_sent,
+    has_function_privilege(
+        'service_role',
+        'public.reorder_gantt_tasks(uuid,uuid[])',
+        'EXECUTE'
+    ) AS service_role_can_reorder_gantt,
+    has_function_privilege(
+        'authenticated',
+        'public.reorder_gantt_tasks(uuid,uuid[])',
+        'EXECUTE'
+    ) AS browser_cannot_reorder_gantt;
+-- Résultat attendu : true, false, true, false, true, false, true, false, true, false.

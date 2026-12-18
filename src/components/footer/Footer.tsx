@@ -4,7 +4,7 @@ export function Footer() {
   const contactEmail = import.meta.env.VITE_CONTACT_EMAIL;
 
   return (
-    <footer className="flex flex-col justify-between gap-8 bg-sand-deep px-6 py-9 md:flex-row md:items-center md:px-12 lg:px-16">
+    <footer className="flex flex-col justify-between gap-8 border-t-[2rem] border-contact-surface bg-sand-deep px-6 py-9 md:flex-row md:items-center md:px-12 lg:px-16">
       <a
         href="/"
         className="site-link text-3xl font-semibold tracking-[-2px]"
