@@ -57,9 +57,14 @@ function Site() {
     }
   }, [darkMode]);
   const location = useLocation();
-  const pageHash = location.search === '?estimate' ? '#estimate' : location.pathname === '/formulaire' ? '#contact' : location.hash;
-  const contactPage = location.pathname === '/formulaire';
-  const adminPage = location.pathname === '/admin' || location.pathname === '/connexion';
+  const pageHash =
+    location.search === "?estimate"
+      ? "#estimate"
+      : location.pathname === "/formulaire"
+        ? "#contact"
+        : location.hash;
+  const contactPage = location.pathname === "/formulaire";
+  const adminPage = location.pathname === "/admin" || location.pathname === "/connexion";
   useEffect(() => {
     if (contactPage)
       requestAnimationFrame(() =>
@@ -70,7 +75,7 @@ function Site() {
   return (
     <div data-theme={darkMode ? "dark" : "light"} className="site-shell">
       <ScrollToHash />
-{!adminPage && (
+      {!adminPage && (
         <Header
           key={location.pathname + pageHash}
           darkMode={darkMode}
@@ -98,7 +103,7 @@ function Site() {
           }
         />
       </Routes>
-      {!adminPage && <Footer />}
+      <Footer />
     </div>
   );
 }
